@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Echoscope — Active Phonebook</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="spectrum-bar"></div>
+      <div class="header-inner">
+        <a href="./dashboard.html" class="brand">Echoscope</a>
+
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="./dashboard.html" class="nav-link">Analysis</a>
+          <a href="./phonebook.html" class="nav-link active-phonebook" aria-current="page">Phonebook</a>
+          <a href="./cache.html" class="nav-link">Cache</a>
+          <a href="./recovery.html" class="nav-link">DB Recovery</a>
+        </nav>
+
+        <a href="./dashboard.html#upload-modal" class="btn btn-primary">Run Analysis</a>
+      </div>
+    </header>
+
+    <div class="workspace-bar">
+      <div class="workspace-inner">
+        <div class="user-meta">
+          <div class="avatar-circle" aria-hidden="true">EC</div>
+          <div>
+            <div class="user-name-row">
+              <span class="user-name">Your Account</span>
+              <span aria-hidden="true">·</span>
+              <span class="device-label">iPhone / Android Connected</span>
+            </div>
+            <div class="online-row">Online · Active Session</div>
+          </div>
+        </div>
+
+        <div class="workspace-actions">
+          <a href="./dashboard.html#upload-modal" class="btn btn-indigo-soft">Upload Contacts &amp; SMS</a>
+          <a href="./index.html" class="btn btn-rose-soft">Sign Out</a>
+        </div>
+      </div>
+    </div>
+
+    <main class="container">
+      <section class="split-12">
+        <article class="card">
+          <div class="accent-strip accent-teal"></div>
+          <div class="card-body form-stack">
+            <div class="meta-row">
+              <h1 class="section-title" style="font-size: 16px;">Active Phonebook</h1>
+              <span class="mono" style="font-size: 12px; color: var(--teal); font-weight: 600;">0 numbers</span>
+            </div>
+            <input type="search" class="input" placeholder="Search active phone contacts..." aria-label="Search active phone contacts" />
+            <p class="section-desc" style="text-align: center; padding: 24px 8px;">
+              No contacts uploaded yet. Use Upload Contacts &amp; SMS to add your phonebook.
+            </p>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="accent-strip accent-indigo"></div>
+          <div class="card-body empty-state">
+            <h2 class="empty-title">SMS &amp; Contact Inspector</h2>
+            <p class="empty-desc">
+              Once you upload contacts and SMS logs, select any contact on the left to inspect sent and received messages.
+            </p>
+          </div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
