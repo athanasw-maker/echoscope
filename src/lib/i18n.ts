@@ -1,0 +1,56 @@
+export type Lang = 'en' | 'sw';
+
+export const COPY = {
+  en: {
+    brand: 'Echoscope',
+    authSubtitle:
+      'Register your own private account or sign in to upload your contacts and communication CSV for analysis.',
+    register: 'Register',
+    signIn: 'Sign In',
+    fullName: 'Full Name',
+    email: 'Email Address',
+    password: 'Password (min 6 characters)',
+    passwordPlain: 'Password',
+    phoneDevice: 'Your Phone Device',
+    phoneModel: 'Phone Model',
+    consent:
+      'I consent to private analysis of my uploaded contacts and communication counts (stored privately per account).',
+    createAccount: 'Create My Account',
+    signInBtn: 'Sign In',
+    googleDivider: 'Or continue with Google if normal access fails',
+    registerGoogle: 'Register with Google Account',
+    signInGoogle: 'Sign in with Google Account',
+    analysis: 'Analysis',
+    phonebook: 'Phonebook',
+    cache: 'Cache',
+    dbRecovery: 'DB Recovery',
+    uploadContacts: 'Upload Contacts & SMS',
+    signOut: 'Sign Out',
+  },
+  sw: {
+    brand: 'Echoscope',
+    authSubtitle:
+      'Sajili akaunti yako ya faragha au ingia kupakia majina yako na CSV ya mawasiliano kwa uchambuzi.',
+    register: 'Jisajili',
+    signIn: 'Ingia',
+    fullName: 'Jina Kamili',
+    email: 'Barua Pepe',
+    password: 'Nenosiri (angalau herufi 6)',
+    passwordPlain: 'Nenosiri',
+    phoneDevice: 'Aina ya Simu Yako',
+    phoneModel: 'Muundo wa Simu',
+    consent:
+      'Nakubali uchambuzi wa faragha wa majina na idadi ya mawasiliano yangu (yanahifadhiwa kwa akaunti yangu pekee).',
+    createAccount: 'Fungua Akaunti Yangu',
+    signInBtn: 'Ingia',
+    googleDivider: 'Au endelea na Google ikiwa njia ya kawaida imeshindikana',
+    registerGoogle: 'Jisajili kwa Akaunti ya Google',
+    signInGoogle: 'Ingia kwa Akaunti ya Google',
+    analysis: 'Uchambuzi',
+    phonebook: 'Kitabu cha Simu',
+    cache: 'Cache',
+    dbRecovery: 'Urejeshaji DB',
+    uploadContacts: 'Pakia Majina & SMS',
+    signOut: 'Toka',
+  },
+} as const;

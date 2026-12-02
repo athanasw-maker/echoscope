@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Echoscope — Register &amp; Sign In</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="spectrum-bar"></div>
+      <div class="header-inner">
+        <a href="./index.html" class="brand">Echoscope</a>
+        <nav class="primary-nav" aria-label="Account navigation">
+          <a href="./index.html" class="nav-link active-account">Account Access</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="auth-wrapper">
+      <section class="card auth-card">
+        <div class="accent-strip accent-spectrum"></div>
+        <div class="card-body">
+          <h1 class="section-title">Echoscope</h1>
+          <p class="section-desc mb-20">
+            Register your own private account or sign in to upload your contacts and SMS for analysis.
+          </p>
+
+          <input type="radio" name="auth-mode" id="tab-register" class="auth-radio" checked />
+          <input type="radio" name="auth-mode" id="tab-signin" class="auth-radio" />
+
+          <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+            <label for="tab-register" class="auth-tab-label">Register</label>
+            <label for="tab-signin" class="auth-tab-label">Sign In</label>
+          </div>
+
+          <form action="./dashboard.html" method="get" class="panel-register">
+            <div class="form-stack">
+              <div>
+                <label for="reg-name" class="field-label">Full Name</label>
+                <input id="reg-name" type="text" class="input" placeholder="e.g. Amina Hassan" required />
+              </div>
+
+              <div>
+                <label for="reg-email" class="field-label">Email Address</label>
+                <input id="reg-email" type="email" class="input" placeholder="you@example.com" required />
+              </div>
+
+              <div>
+                <label for="reg-pass" class="field-label">Password (min 6 characters)</label>
+                <input id="reg-pass" type="password" class="input" placeholder="••••••••" minlength="6" required />
+              </div>
+
+              <div>
+                <span class="field-label">Your Phone Device</span>
+                <div class="device-grid">
+                  <input type="radio" name="device" id="dev-iphone" value="iPhone" checked />
+                  <label for="dev-iphone">iPhone</label>
+                  <input type="radio" name="device" id="dev-android" value="Android" />
+                  <label for="dev-android">Android</label>
+                </div>
+              </div>
+
+              <div>
+                <label for="reg-model" class="field-label">Phone Model</label>
+                <input id="reg-model" type="text" class="input" value="iPhone 15 · iOS 18" />
+              </div>
+
+              <label for="reg-consent" class="consent-row">
+                <input id="reg-consent" type="checkbox" required />
+                <span>
+                  I consent to private analysis of my uploaded contacts and communication counts (stored privately per account).
+                </span>
+              </label>
+
+              <button type="submit" class="btn btn-primary btn-block">
+                Create My Account
+              </button>
+            </div>
+          </form>
+
+          <form action="./dashboard.html" method="get" class="panel-signin">
+            <div class="form-stack">
+              <div>
+                <label for="login-email" class="field-label">Email Address</label>
+                <input id="login-email" type="email" class="input" placeholder="you@example.com" required />
+              </div>
+
+              <div>
+                <label for="login-pass" class="field-label">Password</label>
+                <input id="login-pass" type="password" class="input" placeholder="••••••••" required />
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-block">
+                Sign In to Echoscope
+              </button>
+            </div>
+          </form>
+
+          <div class="divider-row">Or continue with Google if normal access fails</div>
+          <a href="./dashboard.html" class="btn btn-outline btn-block">
+            Continue with Google Account
+          </a>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

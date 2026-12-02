@@ -1,0 +1,6 @@
+{
+  "name": "Echoscope",
+  "description": "Smart contact and SMS/call communication frequency analyzer with active-list pruning, an encrypted PIN-protected Cache, and delayed database recovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

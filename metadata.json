@@ -1,0 +1,5 @@
+{
+  "name": "Echoscope",
+  "description": "Contact & SMS/call communication analyzer with encrypted PIN-protected Cache and delayed DB Recovery.",
+  "requestFramePermissions": []
+}

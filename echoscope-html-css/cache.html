@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Echoscope — Personal Cache</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="spectrum-bar"></div>
+      <div class="header-inner">
+        <div class="brand-group">
+          <a href="#nav-drawer" class="menu-trigger" aria-label="Open navigation menu">
+            <span class="menu-line"></span>
+            <span class="menu-line"></span>
+            <span class="menu-line"></span>
+          </a>
+          <a href="./dashboard.html" class="brand">Echoscope</a>
+        </div>
+
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <a href="./dashboard.html" class="nav-link">Analysis</a>
+          <a href="./phonebook.html" class="nav-link">Phonebook</a>
+          <a href="./cache.html" class="nav-link active-cache" aria-current="page">Cache</a>
+          <a href="./recovery.html" class="nav-link">DB Recovery</a>
+        </nav>
+
+        <a href="./dashboard.html" class="btn btn-primary">Run Analysis</a>
+      </div>
+    </header>
+
+    <div class="workspace-bar">
+      <div class="workspace-inner">
+        <div class="user-meta">
+          <div class="avatar-circle" aria-hidden="true">EC</div>
+          <div>
+            <div class="user-name-row">
+              <span class="user-name">Your Account</span>
+              <span aria-hidden="true">·</span>
+              <span class="device-label">iPhone / Android Connected</span>
+            </div>
+            <div class="online-row">Online · Active Session</div>
+          </div>
+        </div>
+
+        <div class="workspace-actions">
+          <a href="./dashboard.html#upload-modal" class="btn btn-indigo-soft">Upload Contacts &amp; SMS</a>
+          <a href="./index.html" class="btn btn-rose-soft">Sign Out</a>
+        </div>
+      </div>
+    </div>
+
+    <main class="container">
+      <section class="card card-centered">
+        <div class="accent-strip accent-violet"></div>
+        <div class="card-body form-stack">
+          <div>
+            <h1 class="section-title">Personal Cache</h1>
+            <p class="section-desc">
+              Encrypted at rest on the server and protected by your 4–8 digit PIN. Numbers removed from your active list appear here so you can search and restore them.
+            </p>
+          </div>
+
+          <div class="meta-list">
+            <div class="meta-row">
+              <span class="meta-key">Cached Numbers</span>
+              <strong class="mono text-violet">0</strong>
+            </div>
+          </div>
+
+          <form action="./cache.html" method="get" class="form-stack">
+            <div>
+              <label for="cache-pin" class="field-label">Enter Your Cache PIN (4–8 digits)</label>
+              <input
+                id="cache-pin"
+                type="password"
+                inputmode="numeric"
+                pattern="\d{4,8}"
+                minlength="4"
+                maxlength="8"
+                class="input mono"
+                placeholder="Enter your Cache PIN (4–8 digits)"
+                required
+              />
+            </div>
+            <button type="submit" class="btn btn-violet btn-block">
+              Unlock Cache
+            </button>
+          </form>
+
+          <div class="meta-row cache-footer-row">
+            <span class="meta-key">Unable to access Cache directly?</span>
+            <a href="./recovery.html" class="link-amber">
+              Request from System Database &rarr;
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="nav-drawer" class="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Echoscope Menu">
+      <aside class="drawer-panel">
+        <div>
+          <div class="spectrum-bar"></div>
+          <div class="drawer-header">
+            <strong class="brand drawer-brand">Echoscope Menu</strong>
+            <a href="#" class="btn btn-outline">Close</a>
+          </div>
+          <nav class="drawer-links" aria-label="Drawer navigation">
+            <a href="./dashboard.html" class="drawer-link">Home (Overview)</a>
+            <a href="./dashboard.html#upload-modal" class="drawer-link">Step 1 · Upload Contacts &amp; SMS</a>
+            <a href="./dashboard.html" class="drawer-link">Step 2 · Communication Analysis</a>
+            <a href="./phonebook.html" class="drawer-link">Step 3 · Active Phonebook</a>
+            <a href="./cache.html" class="drawer-link">Step 4 · Personal Cache</a>
+            <a href="./recovery.html" class="drawer-link">Step 5 · Database Recovery</a>
+          </nav>
+        </div>
+        <div class="drawer-footer">
+          <a href="./index.html" class="btn btn-rose-soft btn-full">Back to Start (Sign Out)</a>
+        </div>
+      </aside>
+    </div>
+  </body>
+</html>

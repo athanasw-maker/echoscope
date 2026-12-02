@@ -1,0 +1,587 @@
+# Maelekezo ya kuifanya Echoscope ifanye kazi
+
+Kwa kuwa hukuchagua backend, nimechagua **Node.js + Express + SQLite**. Ni rahisi kuanza, haihitaji kusakinisha database server, na unaweza kuikuza baadaye. Faili zako za HTML zitakuwa templates za **EJS** (karibu HTML ile ile, lakini zinaweza kuonyesha data halisi).
+
+## Hatua 1: Maandalizi
+
+Sakinisha Node.js (toleo 20 au zaidi) kutoka nodejs.org. Kisha kwenye terminal:
+
+```bash
+mkdir echoscope && cd echoscope
+npm init -y
+npm install express ejs express-session better-sqlite3 bcrypt multer csv-parse helmet express-rate-limit dotenv
+```
+
+Tengeneza muundo huu wa folda:
+
+```
+echoscope/
+├── server.js
+├── db.js
+├── .env
+├── public/
+│   └── styles.css          ← hamisha styles.css hapa
+└── views/
+    ├── partials/
+    │   └── header.ejs
+    ├── index.ejs           ← kutoka index.html
+    ├── dashboard.ejs
+    ├── phonebook.ejs
+    ├── cache.ejs
+    └── recovery.ejs
+```
+
+Badilisha majina ya `.html` kuwa `.ejs` na uyaweke kwenye `views/`.
+
+Faili `.env`:
+
+```
+SESSION_SECRET=weka-maneno-marefu-ya-nasibu-hapa-angalau-32-herufi
+```
+
+## Hatua 2: Database (`db.js`)
+
+```js
+const Database = require('better-sqlite3');
+const db = new Database('echoscope.db');
+db.pragma('journal_mode = WAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  pass_hash TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  device TEXT NOT NULL,
+  model TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  sms_count INTEGER NOT NULL DEFAULT 0,
+  call_count INTEGER NOT NULL DEFAULT 0,
+  days_ago INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',   -- 'active' au 'cached'
+  cached_at INTEGER,
+  UNIQUE(user_id, phone)
+);
+
+CREATE TABLE IF NOT EXISTS recovery_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  unlock_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);
+`);
+
+module.exports = db;
+```
+
+## Hatua 3: Server (`server.js`)
+
+Hii ndiyo "ubongo" wa app: register, login, upload, hesabu, cache na recovery.
+
+```js
+require('dotenv').config();
+const express = require('express');
+const session = require('express-session');
+const bcrypt = require('bcrypt');
+const multer = require('multer');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const { parse } = require('csv-parse/sync');
+const db = require('./db');
+
+const app = express();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const HOUR = 3600 * 1000;
+const RECOVERY_WAIT = 6 * HOUR;
+const CACHE_OPEN_MS = 10 * 60 * 1000; // Cache inabaki wazi dakika 10
+
+app.set('view engine', 'ejs');
+app.use(helmet());
+app.use(express.urlencoded({ extended: false }));
+app.use(express.static('public'));
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, sameSite: 'lax', maxAge: 2 * HOUR }, // weka secure:true ukiwa na HTTPS
+}));
+
+// Inafanya user apatikane kwenye kila template
+app.use((req, res, next) => {
+  res.locals.user = null;
+  if (req.session.userId) {
+    const u = db.prepare('SELECT id,name,device FROM users WHERE id=?').get(req.session.userId);
+    if (u) {
+      res.locals.user = u;
+      res.locals.initials = u.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    }
+  }
+  next();
+});
+
+const requireAuth = (req, res, next) => (res.locals.user ? next() : res.redirect('/'));
+const pinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, message: 'Majaribio mengi sana. Subiri dakika 15.' });
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+
+// ---------- Auth ----------
+app.get('/', (req, res) => (res.locals.user ? res.redirect('/dashboard') : res.render('index', { error: null })));
+
+app.post('/register', loginLimiter, async (req, res) => {
+  const { name, email, password, pin, device, model } = req.body;
+  if (!name || !email || !password || password.length < 6 || !/^\d{4,8}$/.test(pin || ''))
+    return res.render('index', { error: 'Jaza fomu vizuri. PIN iwe tarakimu 4 hadi 8.' });
+  if (!['iPhone', 'Android'].includes(device))
+    return res.render('index', { error: 'Chagua kifaa.' });
+  try {
+    const info = db.prepare(`INSERT INTO users (name,email,pass_hash,pin_hash,device,model,created_at)
+      VALUES (?,?,?,?,?,?,?)`).run(
+      name.trim(), email.trim().toLowerCase(),
+      await bcrypt.hash(password, 12), await bcrypt.hash(pin, 12),
+      device, model || '', Date.now());
+    req.session.userId = info.lastInsertRowid;
+    res.redirect('/dashboard');
+  } catch (e) {
+    res.render('index', { error: 'Email hii tayari imesajiliwa.' });
+  }
+});
+
+app.post('/login', loginLimiter, async (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE email=?').get((req.body.email || '').trim().toLowerCase());
+  if (!u || !(await bcrypt.compare(req.body.password || '', u.pass_hash)))
+    return res.render('index', { error: 'Email au password si sahihi.' });
+  req.session.regenerate(() => {
+    req.session.userId = u.id;
+    res.redirect('/dashboard');
+  });
+});
+
+app.post('/logout', (req, res) => req.session.destroy(() => res.redirect('/')));
+
+// ---------- Parser ----------
+const cleanPhone = p => String(p || '').replace(/[^\d+]/g, '');
+
+function parseContacts(text) {
+  if (/BEGIN:VCARD/i.test(text)) {
+    return text.split(/BEGIN:VCARD/i).slice(1).map(card => {
+      const fn = /^FN[^:]*:(.+)$/im.exec(card);
+      const tel = /^TEL[^:]*:(.+)$/im.exec(card);
+      return { name: fn && fn[1].trim(), phone: cleanPhone(tel && tel[1]), sms: 0, calls: 0, days: 0 };
+    }).filter(c => c.name && c.phone);
+  }
+  // CSV: lazima mstari wa kwanza uwe: Name,Phone,SMSCount,CallCount,DaysAgo
+  const rows = parse(text, { columns: true, skip_empty_lines: true, trim: true, bom: true });
+  return rows.map(r => ({
+    name: r.Name, phone: cleanPhone(r.Phone),
+    sms: parseInt(r.SMSCount) || 0, calls: parseInt(r.CallCount) || 0, days: parseInt(r.DaysAgo) || 0,
+  })).filter(c => c.name && c.phone);
+}
+
+// ---------- Dashboard ----------
+app.get('/dashboard', requireAuth, (req, res) => {
+  const tf = [7, 14, 21, 30].includes(+req.query.tf) ? +req.query.tf : 14;
+  const rows = db.prepare("SELECT * FROM contacts WHERE user_id=? AND status='active'").all(req.session.userId);
+  const total = rows.reduce((s, c) => s + c.sms_count + c.call_count, 0);
+  const top = rows.reduce((a, c) => (!a || c.sms_count + c.call_count > a.sms_count + a.call_count ? c : a), null);
+  const share = total && top ? (((top.sms_count + top.call_count) / total) * 100).toFixed(1) : '0.0';
+  const inactive = rows.filter(c => c.days_ago >= tf);
+  res.render('dashboard', { tf, rows, total, top, share, inactive, flash: req.query.msg || null });
+});
+
+app.post('/upload', requireAuth, upload.single('file'), (req, res) => {
+  const text = req.file ? req.file.buffer.toString('utf8') : (req.body.paste || '');
+  let list;
+  try { list = parseContacts(text); } catch (e) { return res.redirect('/dashboard?msg=Faili+si+sahihi'); }
+  const stmt = db.prepare(`INSERT INTO contacts (user_id,name,phone,sms_count,call_count,days_ago)
+    VALUES (?,?,?,?,?,?)
+    ON CONFLICT(user_id,phone) DO UPDATE SET name=excluded.name, sms_count=excluded.sms_count,
+      call_count=excluded.call_count, days_ago=excluded.days_ago`);
+  db.transaction(() => list.forEach(c => stmt.run(req.session.userId, c.name, c.phone, c.sms, c.calls, c.days)))();
+  res.redirect('/dashboard?msg=' + encodeURIComponent(list.length + ' namba zimepakiwa'));
+});
+
+// Hamisha namba zisizo active kwenda Cache
+app.post('/cache/move', requireAuth, (req, res) => {
+  const tf = [7, 14, 21, 30].includes(+req.body.tf) ? +req.body.tf : 14;
+  const r = db.prepare("UPDATE contacts SET status='cached', cached_at=? WHERE user_id=? AND status='active' AND days_ago>=?")
+    .run(Date.now(), req.session.userId, tf);
+  res.redirect(`/dashboard?tf=${tf}&msg=` + encodeURIComponent(r.changes + ' zimehamishiwa Cache'));
+});
+
+// ---------- Phonebook ----------
+app.get('/phonebook', requireAuth, (req, res) => {
+  const q = (req.query.q || '').trim();
+  const contacts = db.prepare("SELECT * FROM contacts WHERE user_id=? AND status='active' AND (name LIKE ? OR phone LIKE ?) ORDER BY name")
+    .all(req.session.userId, `%${q}%`, `%${q}%`);
+  const selected = req.query.id
+    ? db.prepare('SELECT * FROM contacts WHERE id=? AND user_id=?').get(+req.query.id, req.session.userId) : null;
+  res.render('phonebook', { contacts, selected, q });
+});
+
+// Pakua contacts active kama .vcf (ili mtumiaji afute zote kwenye simu kisha aingize hizi)
+app.get('/export/active.vcf', requireAuth, (req, res) => {
+  const rows = db.prepare("SELECT name,phone FROM contacts WHERE user_id=? AND status='active'").all(req.session.userId);
+  const vcf = rows.map(c => `BEGIN:VCARD\nVERSION:3.0\nFN:${c.name}\nTEL:${c.phone}\nEND:VCARD`).join('\n');
+  res.type('text/vcard').attachment('active-contacts.vcf').send(vcf);
+});
+
+// ---------- Cache ----------
+const cacheOpen = req => req.session.cacheUntil && req.session.cacheUntil > Date.now();
+
+app.get('/cache', requireAuth, (req, res) => {
+  const count = db.prepare("SELECT COUNT(*) n FROM contacts WHERE user_id=? AND status='cached'").get(req.session.userId).n;
+  const open = cacheOpen(req);
+  const q = (req.query.q || '').trim();
+  const items = open
+    ? db.prepare("SELECT * FROM contacts WHERE user_id=? AND status='cached' AND (name LIKE ? OR phone LIKE ?) ORDER BY name")
+        .all(req.session.userId, `%${q}%`, `%${q}%`) : [];
+  res.render('cache', { count, open, items, q, error: req.query.err || null });
+});
+
+app.post('/cache/unlock', requireAuth, pinLimiter, async (req, res) => {
+  const u = db.prepare('SELECT pin_hash FROM users WHERE id=?').get(req.session.userId);
+  if (!(await bcrypt.compare(req.body.pin || '', u.pin_hash))) return res.redirect('/cache?err=PIN+si+sahihi');
+  req.session.cacheUntil = Date.now() + CACHE_OPEN_MS;
+  res.redirect('/cache');
+});
+
+app.post('/cache/restore/:id', requireAuth, (req, res) => {
+  if (!cacheOpen(req)) return res.redirect('/cache');
+  db.prepare("UPDATE contacts SET status='active', cached_at=NULL, days_ago=0 WHERE id=? AND user_id=?")
+    .run(+req.params.id, req.session.userId);
+  res.redirect('/cache');
+});
+
+// ---------- Recovery (saa 6) ----------
+app.get('/recovery', requireAuth, (req, res) => {
+  const reqs = db.prepare('SELECT * FROM recovery_requests WHERE user_id=? ORDER BY id DESC').all(req.session.userId);
+  res.render('recovery', { reqs, now: Date.now(), error: req.query.err || null, ok: req.query.ok || null });
+});
+
+app.post('/recovery', requireAuth, (req, res) => {
+  const reason = (req.body.reason || '').trim();
+  if (!reason) return res.redirect('/recovery?err=Andika+sababu');
+  const now = Date.now();
+  db.prepare('INSERT INTO recovery_requests (user_id,reason,created_at,unlock_at) VALUES (?,?,?,?)')
+    .run(req.session.userId, reason, now, now + RECOVERY_WAIT);
+  res.redirect('/recovery');
+});
+
+app.post('/recovery/:id/claim', requireAuth, pinLimiter, (req, res) => {
+  const r = db.prepare('SELECT * FROM recovery_requests WHERE id=? AND user_id=? AND used=0').get(+req.params.id, req.session.userId);
+  if (!r) return res.redirect('/recovery?err=Ombi+halipatikani');
+  if (Date.now() < r.unlock_at) return res.redirect('/recovery?err=Bado+hujafika+muda+wa+saa+6');
+  const c = db.prepare("SELECT id FROM contacts WHERE user_id=? AND status='cached' AND lower(name)=lower(?)")
+    .get(req.session.userId, (req.body.contact_name || '').trim());
+  if (!c) return res.redirect('/recovery?err=Jina+halilingani');
+  db.prepare("UPDATE contacts SET status='active', cached_at=NULL WHERE id=?").run(c.id);
+  db.prepare('UPDATE recovery_requests SET used=1 WHERE id=?').run(r.id);
+  res.redirect('/recovery?ok=Namba+imerejeshwa');
+});
+
+app.listen(3000, () => console.log('Echoscope: http://localhost:3000'));
+```
+
+## Hatua 4: Geuza HTML kuwa templates za EJS
+
+### 4.1 Partial ya header (`views/partials/header.ejs`)
+
+Header na workspace bar zilikuwa zimenakiliwa kwenye kila ukurasa. Sasa ziweke sehemu moja:
+
+```html
+<header class="site-header">
+  <div class="spectrum-bar"></div>
+  <div class="header-inner">
+    <a href="/dashboard" class="brand">Echoscope</a>
+    <nav class="primary-nav" aria-label="Primary navigation">
+      <a href="/dashboard" class="nav-link <%= active==='analysis' ? 'active-analysis' : '' %>" <%- active==='analysis' ? 'aria-current="page"' : '' %>>Analysis</a>
+      <a href="/phonebook" class="nav-link <%= active==='phonebook' ? 'active-phonebook' : '' %>" <%- active==='phonebook' ? 'aria-current="page"' : '' %>>Phonebook</a>
+      <a href="/cache" class="nav-link <%= active==='cache' ? 'active-cache' : '' %>" <%- active==='cache' ? 'aria-current="page"' : '' %>>Cache</a>
+      <a href="/recovery" class="nav-link <%= active==='recovery' ? 'active-recovery' : '' %>" <%- active==='recovery' ? 'aria-current="page"' : '' %>>DB Recovery</a>
+    </nav>
+    <a href="/dashboard#upload-modal" class="btn btn-primary">Run Analysis</a>
+  </div>
+</header>
+
+<div class="workspace-bar">
+  <div class="workspace-inner">
+    <div class="user-meta">
+      <div class="avatar-circle" aria-hidden="true"><%= initials %></div>
+      <div>
+        <div class="user-name-row">
+          <span class="user-name"><%= user.name %></span>
+          <span aria-hidden="true">·</span>
+          <span class="device-label"><%= user.device %> Connected</span>
+        </div>
+        <div class="online-row">Online · Active Session</div>
+      </div>
+    </div>
+    <div class="workspace-actions">
+      <a href="/dashboard#upload-modal" class="btn btn-indigo-soft">Upload Contacts &amp; SMS</a>
+      <form action="/logout" method="post" style="margin:0">
+        <button type="submit" class="btn btn-rose-soft">Sign Out</button>
+      </form>
+    </div>
+  </div>
+</div>
+```
+
+Kwenye kila ukurasa (dashboard, phonebook, cache, recovery) futa header na workspace-bar yote, kisha weka mstari mmoja tu juu ya `<main>`:
+
+```html
+<%- include('partials/header', { active: 'cache' }) %>
+```
+
+Badilisha `'cache'` kuwa `'analysis'`, `'phonebook'` au `'recovery'` kulingana na ukurasa.
+
+Kwenye kila ukurasa pia badilisha `href="./styles.css"` kuwa `href="/styles.css"`.
+
+### 4.2 `index.ejs` (Register / Sign In)
+
+- Weka `name` kwenye kila input, na ubadilishe `action` na `method`:
+
+```html
+<form action="/register" method="post" class="panel-register">
+  <input id="reg-name"  name="name"     type="text" ...>
+  <input id="reg-email" name="email"    type="email" ...>
+  <input id="reg-pass"  name="password" type="password" minlength="6" ...>
+  <input id="reg-pin"   name="pin"      type="password" inputmode="numeric"
+         pattern="\d{4,8}" minlength="4" maxlength="8" ...>
+  <!-- radio: name="device" tayari ipo, vizuri -->
+  <input id="reg-model" name="model" type="text" ...>
+```
+
+```html
+<form action="/login" method="post" class="panel-signin">
+  <input id="login-email" name="email"    type="email" ...>
+  <input id="login-pass"  name="password" type="password" ...>
+```
+
+- Label ya PIN iwe "Personal Cache PIN (tarakimu 4–8)" ili ilingane na `cache.ejs`.
+- Onyesha makosa, juu ya fomu:
+
+```html
+<% if (error) { %><p class="section-desc" style="color:var(--rose)"><%= error %></p><% } %>
+```
+
+- Kwenye nav ya `index`, badilisha class ya `active-analysis` iwe `active-account`, kisha ongeza kwenye CSS: `.nav-link.active-account { color: var(--indigo); border-bottom-color: var(--indigo); font-weight: 600; }`
+
+### 4.3 `dashboard.ejs`
+
+KPI zinatoka kwenye server:
+
+```html
+<p class="kpi-value mono"><%= rows.length %></p>              <!-- Active Contacts -->
+<p class="kpi-value mono"><%= total %></p>                    <!-- Total SMS & Calls -->
+<p class="kpi-value mono"><%= share %>%</p>                   <!-- Highest Share -->
+<p class="kpi-note note-emerald"><%= top ? top.name : '—' %></p>
+<p class="kpi-value mono"><%= inactive.length %></p>          <!-- Inactive Found -->
+<p class="kpi-note note-amber">Threshold: <%= tf %>d</p>
+```
+
+Threshold iwe fomu ya GET. Weka `name="tf"` na `value`, kisha kitufe cha Apply:
+
+```html
+<form method="get" action="/dashboard" class="segmented-group" role="group" aria-label="Inactivity threshold">
+  <% [[7,'7 Days'],[14,'2 Weeks (14d)'],[21,'3 Weeks (21d)'],[30,'1 Month (30d)']].forEach(([v,l]) => { %>
+    <input type="radio" name="tf" id="tf-<%= v %>" value="<%= v %>" <%= tf===v ? 'checked' : '' %>>
+    <label for="tf-<%= v %>"><%= l %></label>
+  <% }) %>
+  <button class="btn btn-outline" type="submit">Apply</button>
+</form>
+```
+
+Badala ya empty-state, onyesha hii ikiwa `rows.length === 0`, vinginevyo onyesha jedwali la inactive na kitufe cha kuhamisha:
+
+```html
+<% if (flash) { %><p class="section-desc"><%= flash %></p><% } %>
+
+<% if (rows.length === 0) { %>
+  <!-- section ya empty-state uliyonayo -->
+<% } else { %>
+  <section class="card"><div class="card-body form-stack">
+    <h2 class="section-title" style="font-size:16px">Namba zisizo active (<%= inactive.length %>)</h2>
+    <% inactive.forEach(c => { %>
+      <div class="meta-row">
+        <span><%= c.name %> · <span class="mono"><%= c.phone %></span></span>
+        <span class="mono">Siku <%= c.days_ago %></span>
+      </div>
+    <% }) %>
+    <% if (inactive.length) { %>
+      <form action="/cache/move" method="post">
+        <input type="hidden" name="tf" value="<%= tf %>">
+        <button class="btn btn-primary" type="submit">Hamisha kwenye Cache</button>
+      </form>
+    <% } %>
+  </div></section>
+<% } %>
+```
+
+Fomu ya upload (ndani ya modal):
+
+```html
+<form action="/upload" method="post" enctype="multipart/form-data" class="card-body form-stack">
+  <input id="vcf-file" name="file" type="file" accept=".vcf,.csv,.txt" class="input">
+  <textarea id="paste-contacts" name="paste" rows="5" class="textarea mono" ...></textarea>
+```
+
+Badilisha hint iwe: `CSV (mstari wa kwanza ni kichwa): Name,Phone,SMSCount,CallCount,DaysAgo`
+
+### 4.4 `phonebook.ejs`
+
+```html
+<form method="get" action="/phonebook">
+  <input type="search" name="q" value="<%= q %>" class="input" placeholder="Search active phone contacts...">
+</form>
+<span class="mono"><%= contacts.length %> numbers</span>
+
+<% contacts.forEach(c => { %>
+  <a href="/phonebook?id=<%= c.id %>&q=<%= encodeURIComponent(q) %>" class="meta-row" style="padding:8px 0">
+    <span><%= c.name %></span><span class="mono"><%= c.phone %></span>
+  </a>
+<% }) %>
+```
+
+Upande wa kulia (Inspector), ikiwa `selected` ipo, onyesha jina, namba, `sms_count`, `call_count` na `days_ago`. Ikiwa haipo, onyesha maelezo ya sasa.
+
+> Website haiwezi kusoma SMS halisi (angalia "Mipaka" hapa chini), kwa hiyo Inspector inaonyesha **idadi** tu kutoka kwenye CSV.
+
+### 4.5 `cache.ejs`
+
+```html
+<strong class="mono"><%= count %></strong>
+
+<% if (error) { %><p style="color:var(--rose)"><%= error %></p><% } %>
+
+<% if (!open) { %>
+  <form action="/cache/unlock" method="post" class="form-stack">
+    <input id="cache-pin" name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" class="input mono" required>
+    <button type="submit" class="btn btn-violet">Unlock Cache</button>
+  </form>
+<% } else { %>
+  <form method="get" action="/cache"><input type="search" name="q" value="<%= q %>" class="input" placeholder="Search Cache..."></form>
+  <% items.forEach(c => { %>
+    <div class="meta-row">
+      <span><%= c.name %> · <span class="mono"><%= c.phone %></span></span>
+      <form action="/cache/restore/<%= c.id %>" method="post" style="margin:0">
+        <button class="btn btn-indigo-soft" type="submit">Restore</button>
+      </form>
+    </div>
+  <% }) %>
+<% } %>
+```
+
+Link ya "Request from System Database" iwe `href="/recovery"`.
+
+### 4.6 `recovery.ejs`
+
+```html
+<form action="/recovery" method="post" class="form-stack">
+  <textarea id="recovery-reason" name="reason" rows="3" class="textarea" required></textarea>
+  ...
+</form>
+```
+
+Upande wa kulia, orodha ya maombi (`reqs`):
+
+```html
+<h2 class="empty-title">Your Database Requests (<%= reqs.length %>)</h2>
+<% if (error) { %><p style="color:var(--rose)"><%= error %></p><% } %>
+<% if (ok) { %><p style="color:var(--emerald)"><%= ok %></p><% } %>
+
+<% reqs.forEach(r => { %>
+  <div class="card-body">
+    <p class="section-desc"><%= r.reason %></p>
+    <% if (r.used) { %>
+      <span class="mono">Imetumika</span>
+    <% } else if (now < r.unlock_at) { %>
+      <span class="mono">Inafunguka: <%= new Date(r.unlock_at).toLocaleString() %></span>
+    <% } else { %>
+      <form action="/recovery/<%= r.id %>/claim" method="post" class="form-stack">
+        <input name="contact_name" class="input" placeholder="Jina ulilohifadhi nalo" required>
+        <button class="btn btn-amber" type="submit">Rejesha</button>
+      </form>
+    <% } %>
+  </div>
+<% }) %>
+```
+
+## Hatua 5: Endesha na ujaribu
+
+```bash
+node server.js
+```
+
+Fungua `http://localhost:3000`. Tengeneza `test.csv`:
+
+```
+Name,Phone,SMSCount,CallCount,DaysAgo
+Amina,+255712000001,120,45,1
+Juma,+255712000002,30,10,20
+Baba,+255712000003,200,90,0
+Rafiki Zamani,+255712000004,2,0,45
+Mteja Zamani,+255712000005,0,1,60
+```
+
+Mpangilio wa kujaribu:
+1. Jisajili (PIN mfano `2468`).
+2. Pakia `test.csv` kutoka Dashboard.
+3. Hakikisha KPI zimejaa, na threshold ya 14d inaonyesha 3 inactive (Juma, Rafiki Zamani na Mteja Zamani).
+4. Bonyeza "Hamisha kwenye Cache", kisha nenda `/cache` na ufungue kwa PIN.
+5. Rejesha namba moja, kisha jaribu Recovery. Kujaribu saa 6 haraka, badilisha kwa muda `RECOVERY_WAIT` kuwa `10 * 1000` (sekunde 10), kisha urudishe.
+
+## Hatua 6: Usalama kabla ya kuwaruhusu watu halisi
+
+- Tumia **HTTPS** na weka `cookie: { secure: true }`. Kwa production unaweza kutumia Nginx au Caddy mbele ya Node, pamoja na `app.set('trust proxy', 1)`.
+- Ongeza **CSRF protection** (mfano package `csrf-csrf`). Cookie ya `sameSite: 'lax'` inasaidia lakini haitoshi.
+- Usiweke `.env` na `echoscope.db` kwenye Git (`.gitignore`).
+- Fikiria **kusimba** (encrypt) majina na namba za Cache kwa ufunguo unaotokana na PIN. Sasa zimehifadhiwa wazi kwenye database.
+- Ongeza **sera ya faragha** na ridhaa ya wazi, kwa sababu unashughulikia namba za watu wengine. Sheria ya Tanzania ya ulinzi wa taarifa binafsi (PDPA 2022) inahusika.
+- Hifadhi nakala (backup) ya `echoscope.db` mara kwa mara.
+
+## Mipaka muhimu (ya kuamua mapema)
+
+1. **Website haiwezi kufuta namba kwenye simu.** Mtiririko unaowezekana:
+   - Mtumiaji anapakia contacts, app inahamisha zisizo active kwenye Cache.
+   - Mtumiaji anapakua `/export/active.vcf`, anafuta contacts za simu, kisha anaingiza faili hilo.
+   - Au tengeneza app ya Android (Kotlin) ambayo ndiyo ina ruhusa ya kufuta contacts. Hii ni hatua ya baadaye.
+2. **SMS na call logs hazisomeki kutoka kwenye browser.** Kwa sasa `SMSCount`, `CallCount` na `DaysAgo` zinatoka kwenye CSV. Android app inaweza kuzitoa kiotomatiki. iPhone haina njia ya kuruhusu hilo.
+3. Maandishi ya UI yanayosema "removed from the phone" yabadilishwe yaseme "removed from your active list and exported", ili yasimdanganye mtumiaji.
+
+## Mambo madogo uliyokuwa nayo (rekebisha pia)
+
+- Pakia fonti kwenye `<head>` ya kila ukurasa, au ya partial:
+  ```html
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  ```
+  Helmet inaruhusu stylesheet za `https:`, lakini fonti zenyewe zinahitaji kuongeza `fontSrc: ["'self'", "https://fonts.gstatic.com"]` kwenye CSP ya helmet. Rahisi zaidi ni kupakua fonti na kuziweka kwenye `public/`.
+- Kwa accessibility, badala ya `display: none` kwenye radios, tumia mtindo wa `.sr-only` uliyonayo:
+  ```css
+  .segmented-group input[type='radio'],
+  .device-grid input[type='radio'] {
+    position: absolute; width: 1px; height: 1px; opacity: 0;
+  }
+  .segmented-group input:focus-visible + label,
+  .device-grid input:focus-visible + label { outline: 2px solid var(--indigo); outline-offset: 2px; }
+  ```
+- Hamisha `style="..."` zote kwenye `styles.css` kama classes (mfano `.btn-block { width:100%; padding:11px; }`).
+
+## Mpangilio wa kazi (muhtasari)
+
+1. Sakinisha na tengeneza folda (Hatua 1).
+2. Andika `db.js` na `server.js` (Hatua 2 na 3).
+3. Badilisha kila HTML kuwa EJS pamoja na partial (Hatua 4). Anza na `index` na `dashboard`, ndiyo zinazothibitisha kuwa mfumo unafanya kazi.
+4. Jaribu na `test.csv` (Hatua 5).
+5. Rekebisha usalama na maandishi ya UI (Hatua 6).
+
+Ukikwama kwenye hatua yoyote, nitumie ujumbe wa kosa kutoka terminal au browser nitakusaidia. Nikipewa ruhusa, naweza pia kukutengenezea faili zote za `.ejs` zikiwa tayari ili uzinakili tu.
